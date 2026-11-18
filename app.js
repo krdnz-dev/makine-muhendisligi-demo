@@ -1,0 +1,147 @@
+(() => {
+  const cfg = window.APP_CONFIG || {};
+  const $ = (s, root=document) => root.querySelector(s);
+  const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+  const pages = ["home","request","success","track","support","adminLogin","admin"];
+  let sb = null, lastCredentials = null, currentChat = null, adminRows = [], selectedId = null, realtime = null;
+  const labels = {pending:"Yeni başvuru",reviewing:"İnceleniyor",approved:"Onaylandı",alternative_offered:"Alternatif tarih önerildi",rejected:"Reddedildi",cancelled:"İptal edildi"};
+  const today = new Date(); today.setMinutes(today.getMinutes()-today.getTimezoneOffset());
+  const minDate = today.toISOString().slice(0,10);
+  $("#year").textContent = new Date().getFullYear();
+
+  function showPage(name){ pages.forEach(p=>$("#"+p+"Page").classList.toggle("active",p===name)); window.scrollTo({top:0,behavior:"smooth"}); }
+  function msg(el,text,type=""){el.textContent=text;el.className="message "+type;}
+  function ready(){ if(!window.supabase || !cfg.supabaseUrl || !cfg.supabaseAnonKey || cfg.supabaseUrl.includes("PROJE-ID")) {alert("Önce config.js dosyasına Supabase Project URL ve anon public key bilgilerini girin.");return false;} if(!sb) sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);return true; }
+  function randomToken(){const a=new Uint8Array(24);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,"0")).join("");}
+  function code(){return "MM-"+new Date().getFullYear()+"-"+crypto.randomUUID().slice(0,6).toUpperCase();}
+  function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  function fmtDate(d){if(!d)return "-";return new Date(d+"T12:00:00").toLocaleDateString("tr-TR",{day:"2-digit",month:"long",year:"numeric"});}
+  function go(page){if(page==="admin"&&!sb){showPage("adminLogin");return;}showPage(page);}
+  $$("[data-page]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.page)));
+  $("#brandHome").addEventListener("click",e=>{e.preventDefault();showPage("home")});
+  $("#startRequest").addEventListener("click",()=>{if(!ready())return;$("#requestForm").reset();$$('input[type=date]',$("#dateFields")).forEach(x=>x.min=minDate);$$(".file-name").forEach(x=>x.textContent="Dosya seçmek için dokunun");msg($("#requestMessage"),"");showPage("request")});
+  $("#openAdmin").addEventListener("click",()=>{if(!ready())return;showPage("adminLogin")});
+  $("#goTrack").addEventListener("click",()=>{if(lastCredentials){$("#trackForm").elements.code.value=lastCredentials.code;$("#trackForm").elements.token.value=lastCredentials.token;}showPage("track");if(lastCredentials)$("#trackForm").requestSubmit();});
+  $$('input[type=file]').forEach(inp=>inp.addEventListener("change",()=>{const span=inp.parentElement.querySelector(".file-name");span.textContent=inp.files[0]?.name||"Dosya seçmek için dokunun"}));
+  $$('input[type=date]').forEach(inp=>inp.min=minDate);
+
+  $("#requestForm").addEventListener("submit",async e=>{
+    e.preventDefault();if(!ready())return;
+    const form=e.currentTarget, fd=new FormData(form), button=$("#submitRequest");
+    const name=fd.get("full_name").trim(), phone=fd.get("phone").trim(), plate=fd.get("plate").trim().toUpperCase(), make=fd.get("make").trim(), model=fd.get("model").trim();
+    const dates=[fd.get("date1"),fd.get("date2"),fd.get("date3")].filter(Boolean);
+    if(new Set(dates).size!==dates.length){msg($("#requestMessage"),"Aynı tarihi birden fazla kez seçemezsiniz.","error");return;}
+    if(!dates.length||dates.some(d=>d<minDate)){msg($("#requestMessage"),"En az bir geçerli gelecek tarihi seçin.","error");return;}
+    const reg=fd.get("registration"), label=fd.get("vehicle_label");
+    for(const f of [reg,label]){if(!f||!f.size){msg($("#requestMessage"),"İki belgeyi de yüklemelisiniz.","error");return;}if(f.size>8*1024*1024){msg($("#requestMessage"),"Her dosya en fazla 8 MB olabilir.","error");return;}}
+    const allowed=["image/jpeg","image/png","application/pdf"];if(!allowed.includes(reg.type)||!allowed.includes(label.type)){msg($("#requestMessage"),"Yalnızca JPG, PNG veya PDF yükleyebilirsiniz.","error");return;}
+    button.disabled=true;button.textContent="Başvurunuz gönderiliyor...";
+    const requestId=crypto.randomUUID(), requestCode=code(), token=randomToken();
+    try{
+      const paths=[];
+      for(const [kind,file] of [["ruhsat",reg],["etiket",label]]){
+        const ext=file.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g,"")||"bin";
+        const path=`${requestId}/${kind}.${ext}`;
+        const {error}=await sb.storage.from("application-documents").upload(path,file,{upsert:false,contentType:file.type});
+        if(error)throw error;paths.push(path);
+      }
+      const {error}=await sb.rpc("submit_vehicle_request",{p_request_id:requestId,p_request_code:requestCode,p_access_token:token,p_full_name:name,p_phone:phone,p_plate:plate,p_make:make,p_model:model,p_preferred_dates:dates,p_document_paths:paths});
+      if(error)throw error;
+      lastCredentials={code:requestCode,token};
+      $("#successCode").textContent=requestCode;
+      $("#successPage .hint").textContent=`Başvuru numaranız: ${requestCode}. Özel erişim anahtarınız aşağıda gösterilmiştir. Bu anahtarı kaydedin; daha sonra tekrar görüntülenemez.`;
+      const key=document.createElement("div");key.className="code-box";key.innerHTML="<small>ÖZEL ERİŞİM ANAHTARINIZ (KAYDEDİN)</small><strong></strong>";key.querySelector("strong").textContent=token;
+      const old=$("#successPage .code-box + .hint");old.before(key);
+      showPage("success");
+    }catch(err){console.error(err);msg($("#requestMessage"),"Başvuru gönderilemedi: "+(err.message||"Bilinmeyen hata")+". Supabase kurulumunu ve SQL adımlarını kontrol edin.","error");}
+    finally{button.disabled=false;button.innerHTML='Başvuruyu gönder <span>→</span>';}
+  });
+
+  async function lookup(codeVal,tokenVal){
+    const {data,error}=await sb.rpc("customer_get_request",{p_request_code:codeVal.trim(),p_access_token:tokenVal.trim()});
+    if(error)throw error;if(!data||data.error)throw new Error("Başvuru bulunamadı veya erişim anahtarı hatalı.");return data;
+  }
+  $("#trackForm").addEventListener("submit",async e=>{
+    e.preventDefault();if(!ready())return;msg($("#trackMessage"),"Sorgulanıyor...");
+    $("#trackResult").classList.add("hidden");
+    try{const d=await lookup(e.currentTarget.elements.code.value,e.currentTarget.elements.token.value);renderTracking(d);}
+    catch(err){msg($("#trackMessage"),err.message,"error");}
+  });
+  function renderTracking(d){
+    const el=$("#trackResult");el.classList.remove("hidden");
+    el.innerHTML=`<span class="eyebrow">BAŞVURU DURUMU</span><h3>${esc(d.request_code)}</h3><p><span class="status ${esc(d.status)}">${esc(labels[d.status]||d.status)}</span></p><div class="detail-grid"><div class="detail-field"><small>Ad soyad</small><b>${esc(d.full_name)}</b></div><div class="detail-field"><small>Plaka</small><b>${esc(d.plate)}</b></div></div><p><b>Gönderdiğiniz tarihler</b></p><div class="date-chips">${(d.preferred_dates||[]).map(x=>`<span class="date-chip">${esc(fmtDate(x))}</span>`).join("")}</div>${d.confirmed_date?`<div class="notice"><b>Onaylanan randevu günü:</b> ${esc(fmtDate(d.confirmed_date))}<br><b>Saat:</b> ${esc(d.confirmed_time||"İşletme tarafından bildirilecek")}</div>`:""}${d.admin_note?`<p><b>İşletme notu:</b> ${esc(d.admin_note)}</p>`:""}<p class="hint">Mesajlaşmak için Destek bölümünü kullanabilirsiniz.</p>`;
+    msg($("#trackMessage"),"Başvurunuz bulundu.","ok");
+  }
+
+  $("#supportLookup").addEventListener("submit",async e=>{
+    e.preventDefault();if(!ready())return;msg($("#supportMessage"),"Görüşme açılıyor...");
+    try{const d=await lookup(e.currentTarget.elements.code.value,e.currentTarget.elements.token.value);currentChat={code:e.currentTarget.elements.code.value.trim(),token:e.currentTarget.elements.token.value.trim(),id:d.id};$("#chatTitle").textContent="Başvuru "+d.request_code;$("#chatBox").classList.remove("hidden");await refreshChat();showPage("support");}
+    catch(err){msg($("#supportMessage"),err.message,"error");}
+  });
+  async function refreshChat(){
+    if(!currentChat)return;const {data,error}=await sb.rpc("customer_get_messages",{p_request_code:currentChat.code,p_access_token:currentChat.token});
+    if(error)throw error;const box=$("#chatMessages");box.innerHTML="";
+    (data||[]).forEach(m=>{const b=document.createElement("div");b.className="bubble "+(m.sender==="customer"?"mine":"");b.textContent=m.body;const s=document.createElement("small");s.textContent=(m.sender==="customer"?"Siz":"İşletme")+" · "+new Date(m.created_at).toLocaleString("tr-TR");b.appendChild(s);box.appendChild(b);});box.scrollTop=box.scrollHeight;
+  }
+  $("#refreshChat").addEventListener("click",()=>refreshChat().catch(e=>msg($("#chatMessage"),e.message,"error")));
+  $("#chatForm").addEventListener("submit",async e=>{
+    e.preventDefault();if(!currentChat)return;const input=e.currentTarget.elements.body,body=input.value.trim();if(!body)return;
+    const {error}=await sb.rpc("customer_send_message",{p_request_code:currentChat.code,p_access_token:currentChat.token,p_body:body});
+    if(error){msg($("#chatMessage"),error.message,"error");return;}input.value="";msg($("#chatMessage"),"Mesaj gönderildi.","ok");await refreshChat();
+  });
+
+  $("#adminLoginForm").addEventListener("submit",async e=>{
+    e.preventDefault();if(!ready())return;const f=e.currentTarget;msg($("#adminLoginMessage"),"Giriş yapılıyor...");
+    const {data,error}=await sb.auth.signInWithPassword({email:f.elements.email.value,password:f.elements.password.value});
+    if(error){msg($("#adminLoginMessage"),"Giriş başarısız: "+error.message,"error");return;}
+    const {data:staff,error:staffErr}=await sb.from("staff").select("user_id,role").eq("user_id",data.user.id).maybeSingle();
+    if(staffErr||!staff){await sb.auth.signOut();msg($("#adminLoginMessage"),"Bu hesap yönetici olarak yetkilendirilmemiş.","error");return;}
+    await loadAdmin();showPage("admin");
+  });
+  $("#adminLogout").addEventListener("click",async()=>{if(realtime)sb.removeChannel(realtime);await sb.auth.signOut();showPage("home")});
+  $("#reloadAdmin").addEventListener("click",loadAdmin);
+  $("#statusFilter").addEventListener("change",renderList);
+  $("#adminSearch").addEventListener("input",renderList);
+  async function checkSession(){
+    if(!ready())return;const {data}=await sb.auth.getSession();if(data.session){const {data:staff}=await sb.from("staff").select("user_id").eq("user_id",data.session.user.id).maybeSingle();if(staff){await loadAdmin();showPage("admin");}}
+  }
+  async function loadAdmin(){
+    const {data,error}=await sb.from("appointments").select("*").order("created_at",{ascending:false});
+    if(error){alert("Başvurular alınamadı: "+error.message);return;}adminRows=data||[];
+    $("#statTotal").textContent=adminRows.length;$("#statPending").textContent=adminRows.filter(x=>["pending","reviewing"].includes(x.status)).length;$("#statApproved").textContent=adminRows.filter(x=>x.status==="approved").length;
+    renderList();
+    if(realtime)sb.removeChannel(realtime);
+    realtime=sb.channel("admin-appointments").on("postgres_changes",{event:"*",schema:"public",table:"appointments"},()=>loadAdmin()).subscribe();
+  }
+  function renderList(){
+    const status=$("#statusFilter").value,q=$("#adminSearch").value.toLocaleLowerCase("tr-TR");
+    const rows=adminRows.filter(r=>(status==="all"||r.status===status)&&[r.full_name,r.plate,r.request_code].some(v=>(v||"").toLocaleLowerCase("tr-TR").includes(q)));
+    $("#requestList").innerHTML=rows.length?rows.map(r=>`<button class="request-item ${selectedId===r.id?"selected":""}" data-id="${r.id}"><b>${esc(r.full_name)} · ${esc(r.plate)}</b><small>${esc(r.request_code)} · ${new Date(r.created_at).toLocaleDateString("tr-TR")}</small><span class="status ${esc(r.status)}">${esc(labels[r.status]||r.status)}</span></button>`).join(""):'<div class="empty-state">Bu filtrede başvuru bulunamadı.</div>';
+    $$(".request-item").forEach(b=>b.addEventListener("click",()=>{selectedId=b.dataset.id;renderList();renderDetail(adminRows.find(x=>x.id===selectedId));}));
+  }
+  async function renderDetail(r){
+    if(!r)return;const el=$("#requestDetail");
+    el.innerHTML=`<span class="eyebrow">BAŞVURU DETAYI</span><h3>${esc(r.full_name)} · ${esc(r.plate)}</h3><span class="status ${esc(r.status)}">${esc(labels[r.status]||r.status)}</span><div class="detail-grid"><div class="detail-field"><small>Başvuru numarası</small><b>${esc(r.request_code)}</b></div><div class="detail-field"><small>Telefon</small><b>${esc(r.phone)}</b></div><div class="detail-field"><small>Araç markası</small><b>${esc(r.make)}</b></div><div class="detail-field"><small>Araç modeli</small><b>${esc(r.model)}</b></div><div class="detail-field"><small>Başvuru tarihi</small><b>${esc(new Date(r.created_at).toLocaleString("tr-TR"))}</b></div></div><p><b>Müşterinin tercih ettiği günler</b></p><div class="date-chips">${(r.preferred_dates||[]).map(d=>`<span class="date-chip">${esc(fmtDate(d))}</span>`).join("")}</div><p><b>Belgeler</b></p><div id="docLinks" class="doc-links">Belgeler hazırlanıyor...</div><div class="admin-actions"><h3>Başvuruyu sonuçlandır</h3><div class="form-grid"><label>Onaylanan / önerilen gün<input id="decisionDate" type="date" min="${minDate}"></label><label>Saat (onay için)<input id="decisionTime" type="time"></label></div><label>İşletme notu / müşteriye açıklama<input id="decisionNote" maxlength="500" placeholder="Müşteriye iletilecek açıklama"></label><div class="form-grid"><button class="primary" id="approveBtn">Günü ve saati onayla</button><button class="outline-button" id="alternativeBtn">Alternatif gün öner</button><button class="outline-button" id="reviewBtn">İncelemede tut</button><button class="outline-button" id="rejectBtn">Reddet</button></div><div id="decisionMessage" class="message"></div></div>`;
+    const docBox=$("#docLinks");
+    if(r.document_paths?.length){const links=[];for(const p of r.document_paths){const {data,error}=await sb.storage.from("application-documents").createSignedUrl(p,300);if(!error)links.push(`<a href="${esc(data.signedUrl)}" target="_blank" rel="noopener">${p.includes("/ruhsat.")?"Ruhsat belgesini aç":"Araç etiketini aç"}</a>`);}docBox.innerHTML=links.join("")||"Belge bağlantısı oluşturulamadı.";}else docBox.textContent="Belge bulunamadı.";
+    const {data:msgs,error:msgsError}=await sb.from("messages").select("id,sender,body,created_at").eq("appointment_id",r.id).order("created_at",{ascending:true});
+    const chatSection=document.createElement("section");chatSection.className="admin-actions";chatSection.innerHTML='<h3>Başvuru mesajları</h3><div id="adminChatMessages" class="chat-messages"></div><form id="adminReplyForm" class="chat-compose"><input name="body" maxlength="2000" required placeholder="Müşteriye cevap yazın..."><button class="primary">Yanıtla</button></form><div id="adminReplyMessage" class="message"></div>';
+    el.appendChild(chatSection);
+    const chatMessages=$("#adminChatMessages");
+    if(msgsError){chatMessages.textContent="Mesajlar yüklenemedi: "+msgsError.message;}
+    else if(!msgs?.length){chatMessages.textContent="Henüz mesaj yok.";}
+    else msgs.forEach(m=>{const b=document.createElement("div");b.className="bubble "+(m.sender==="staff"?"mine":"");b.textContent=m.body;const sm=document.createElement("small");sm.textContent=(m.sender==="staff"?"Personel":"Müşteri")+" · "+new Date(m.created_at).toLocaleString("tr-TR");b.appendChild(sm);chatMessages.appendChild(b);});
+    $("#adminReplyForm").addEventListener("submit",async ev=>{ev.preventDefault();const input=ev.currentTarget.elements.body;const body=input.value.trim();if(!body)return;const {data:userData}=await sb.auth.getUser();const {error}=await sb.from("messages").insert({appointment_id:r.id,sender:"staff",sender_user_id:userData.user.id,body});if(error){msg($("#adminReplyMessage"),"Yanıt gönderilemedi: "+error.message,"error");return;}input.value="";msg($("#adminReplyMessage"),"Yanıt gönderildi.","ok");renderDetail(r);});
+    $("#approveBtn").onclick=()=>decide(r,"approved");$("#alternativeBtn").onclick=()=>decide(r,"alternative_offered");$("#reviewBtn").onclick=()=>decide(r,"reviewing");$("#rejectBtn").onclick=()=>decide(r,"rejected");
+  }
+  async function decide(r,status){
+    const date=$("#decisionDate").value,time=$("#decisionTime").value,note=$("#decisionNote").value.trim();
+    if(status==="approved"&&(!date||!time)){msg($("#decisionMessage"),"Onay için kesin gün ve saat girmelisiniz.","error");return;}
+    if(status==="alternative_offered"&&!date){msg($("#decisionMessage"),"Alternatif gün önermelisiniz.","error");return;}
+    const update={status,admin_note:note||null,confirmed_date:status==="rejected"||status==="reviewing"?null:date||null,confirmed_time:status==="approved"?time:null,updated_at:new Date().toISOString()};
+    const {error}=await sb.from("appointments").update(update).eq("id",r.id);
+    if(error){msg($("#decisionMessage"),"Kaydedilemedi: "+error.message,"error");return;}
+    msg($("#decisionMessage"),"Başvuru güncellendi.","ok");await loadAdmin();renderDetail(adminRows.find(x=>x.id===r.id));
+  }
+  checkSession();
+})();
