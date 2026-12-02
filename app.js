@@ -13,7 +13,7 @@
   function msg(el,text,type=""){el.textContent=text;el.className="message "+type;}
   function ready(){ if(!window.supabase || !cfg.supabaseUrl || !cfg.supabaseAnonKey || cfg.supabaseUrl.includes("PROJE-ID")) {alert("Önce config.js dosyasına Supabase Project URL ve anon public key bilgilerini girin.");return false;} if(!sb) sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);return true; }
   // 128-bit rastgele anahtar: güvenliği korurken önceki 48 karakterlik anahtardan daha kısa.
-  function randomToken(){const a=new Uint8Array(16);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,"0")).join("");}
+  function randomToken(){const a=new Uint8Array(16);crypto.getRandomValues(a);let bin="";for(const b of a)bin+=String.fromCharCode(b);return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
   const SAVED_KEY="ucgen_saved_applications_v1";
   function savedApplications(){try{return JSON.parse(localStorage.getItem(SAVED_KEY)||"[]");}catch{return [];}}
   function saveApplication(item){try{const all=savedApplications().filter(x=>x.code!==item.code);all.unshift(item);localStorage.setItem(SAVED_KEY,JSON.stringify(all.slice(0,30)));populateSavedApplications();return true;}catch{return false;}}
@@ -65,7 +65,7 @@
       saveApplication({code:requestCode,token,plate,createdAt:new Date().toISOString()});
       $("#successCode").textContent=requestCode;
       $("#successToken").textContent=token;
-      $("#copyCredentials").onclick=async()=>{const text=`Başvuru numarası: ${requestCode}\nÖzel erişim anahtarı: ${token}`;try{await navigator.clipboard.writeText(text);msg($("#credentialMessage"),"Başvuru bilgileriniz kopyalandı.","ok");}catch{msg($("#credentialMessage"),"Otomatik kopyalama desteklenmiyor. Anahtarı basılı tutarak kopyalayabilirsiniz.","error");}};
+      $("#copyCredentials").onclick=async()=>{const text=`Başvuru numarası: ${requestCode}\nÖzel erişim anahtarı: ${token}`;try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);}else{throw new Error("clipboard unavailable");}msg($("#credentialMessage"),"Başvuru numarası ve erişim anahtarı kopyalandı.","ok");}catch{const ta=document.createElement("textarea");ta.value=text;ta.setAttribute("readonly","");ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();let copied=false;try{copied=document.execCommand("copy");}catch{}ta.remove();if(copied)msg($("#credentialMessage"),"Başvuru bilgileri kopyalandı.","ok");else msg($("#credentialMessage"),"Kopyalama yapılamadı. Başvuru numarası ve anahtarını basılı tutarak seçip kopyalayabilirsiniz.","error");}};
       msg($("#credentialMessage"),"Başvurunuz bu cihazda otomatik kaydedildi. Takip ve destek ekranında kayıtlı başvurularınızdan seçebilirsiniz.","ok");
       populateSavedApplications();
       showPage("success");
@@ -80,7 +80,7 @@
   $("#trackForm").addEventListener("submit",async e=>{
     e.preventDefault();if(!ready())return;msg($("#trackMessage"),"Sorgulanıyor...");
     $("#trackResult").classList.add("hidden");
-    try{const d=await lookup(e.currentTarget.elements.code.value,e.currentTarget.elements.token.value);renderTracking(d);}
+    const form=$("#trackForm");try{const d=await lookup(form.querySelector('[name="code"]').value,form.querySelector('[name="token"]').value);renderTracking(d);}
     catch(err){msg($("#trackMessage"),err.message,"error");}
   });
   function renderTracking(d){
@@ -90,7 +90,7 @@
   }
 
   $("#supportLookup").addEventListener("submit",async e=>{
-    e.preventDefault();if(!ready())return;const form=e.currentTarget;const codeValue=form.elements.code.value.trim(),tokenValue=form.elements.token.value.trim();msg($("#supportMessage"),"Görüşme açılıyor...");
+    e.preventDefault();if(!ready())return;const form=$("#supportLookup");const codeValue=form.querySelector('[name="code"]').value.trim(),tokenValue=form.querySelector('[name="token"]').value.trim();msg($("#supportMessage"),"Görüşme açılıyor...");
     try{const d=await lookup(codeValue,tokenValue);currentChat={code:codeValue,token:tokenValue,id:d.id};$("#chatTitle").textContent="Başvuru "+d.request_code;$("#chatBox").classList.remove("hidden");await refreshChat();showPage("support");}
     catch(err){msg($("#supportMessage"),err.message,"error");}
   });
@@ -101,9 +101,11 @@
   }
   $("#refreshChat").addEventListener("click",()=>refreshChat().catch(e=>msg($("#chatMessage"),e.message,"error")));
   $("#chatForm").addEventListener("submit",async e=>{
-    e.preventDefault();if(!currentChat)return;const input=e.currentTarget.elements.body,body=input.value.trim();if(!body)return;
-    const {error}=await sb.rpc("customer_send_message",{p_request_code:currentChat.code,p_access_token:currentChat.token,p_body:body});
-    if(error){msg($("#chatMessage"),error.message,"error");return;}input.value="";msg($("#chatMessage"),"Mesaj gönderildi.","ok");await refreshChat();
+    e.preventDefault();const form=$("#chatForm"),input=form.querySelector('[name="body"]'),body=input.value.trim();if(!currentChat||!body)return;
+    const send=form.querySelector('button[type="submit"],button');send.disabled=true;
+    try{const {error}=await sb.rpc("customer_send_message",{p_request_code:currentChat.code,p_access_token:currentChat.token,p_body:body});
+      if(error)throw error;input.value="";msg($("#chatMessage"),"Mesaj gönderildi.","ok");await refreshChat();
+    }catch(err){msg($("#chatMessage"),err.message||"Mesaj gönderilemedi.","error");}finally{send.disabled=false;}
   });
 
   $("#adminLoginForm").addEventListener("submit",async e=>{
@@ -147,7 +149,7 @@
     if(msgsError){chatMessages.textContent="Mesajlar yüklenemedi: "+msgsError.message;}
     else if(!msgs?.length){chatMessages.textContent="Henüz mesaj yok.";}
     else msgs.forEach(m=>{const b=document.createElement("div");b.className="bubble "+(m.sender==="staff"?"mine":"");b.textContent=m.body;const sm=document.createElement("small");sm.textContent=(m.sender==="staff"?"Personel":"Müşteri")+" · "+new Date(m.created_at).toLocaleString("tr-TR");b.appendChild(sm);chatMessages.appendChild(b);});
-    $("#adminReplyForm").addEventListener("submit",async ev=>{ev.preventDefault();const input=ev.currentTarget.elements.body;const body=input.value.trim();if(!body)return;const {data:userData}=await sb.auth.getUser();const {error}=await sb.from("messages").insert({appointment_id:r.id,sender:"staff",sender_user_id:userData.user.id,body});if(error){msg($("#adminReplyMessage"),"Yanıt gönderilemedi: "+error.message,"error");return;}input.value="";msg($("#adminReplyMessage"),"Yanıt gönderildi.","ok");renderDetail(r);});
+    $("#adminReplyForm").addEventListener("submit",async ev=>{ev.preventDefault();const form=$("#adminReplyForm"),input=form.querySelector('[name="body"]'),body=input.value.trim();if(!body)return;const submit=form.querySelector("button");submit.disabled=true;try{const {data:userData}=await sb.auth.getUser();if(!userData?.user)throw new Error("Yönetici oturumu bulunamadı. Yeniden giriş yapın.");const {error}=await sb.from("messages").insert({appointment_id:r.id,sender:"staff",sender_user_id:userData.user.id,body});if(error)throw error;input.value="";msg($("#adminReplyMessage"),"Yanıt gönderildi.","ok");await renderDetail(r);}catch(err){msg($("#adminReplyMessage"),"Yanıt gönderilemedi: "+err.message,"error");}finally{submit.disabled=false;}});
     $("#deleteRequestBtn").onclick=async()=>{
       const ok=confirm(`${r.request_code} numaralı başvuru, mesajları ve yüklenen belgeleri kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?`);
       if(!ok)return;
