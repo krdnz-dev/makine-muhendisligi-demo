@@ -41,7 +41,7 @@
 
   $("#requestForm").addEventListener("submit",async e=>{
     e.preventDefault();if(!ready())return;
-    const form=e.currentTarget, fd=new FormData(form), button=$("#submitRequest");
+    const form=$("#requestForm"), fd=new FormData(form), button=$("#submitRequest");
     const name=fd.get("full_name").trim(), phone=fd.get("phone").trim(), plate=fd.get("plate").trim().toUpperCase(), make=fd.get("make").trim(), model=fd.get("model").trim();
     const dates=[fd.get("date1"),fd.get("date2"),fd.get("date3")].filter(Boolean);
     if(new Set(dates).size!==dates.length){msg($("#requestMessage"),"Aynı tarihi birden fazla kez seçemezsiniz.","error");return;}
@@ -109,7 +109,7 @@
   });
 
   $("#adminLoginForm").addEventListener("submit",async e=>{
-    e.preventDefault();if(!ready())return;const f=e.currentTarget;msg($("#adminLoginMessage"),"Giriş yapılıyor...");
+    e.preventDefault();if(!ready())return;const f=$("#adminLoginForm");msg($("#adminLoginMessage"),"Giriş yapılıyor...");
     const {data,error}=await sb.auth.signInWithPassword({email:f.elements.email.value,password:f.elements.password.value});
     if(error){msg($("#adminLoginMessage"),"Giriş başarısız: "+error.message,"error");return;}
     const {data:staff,error:staffErr}=await sb.from("staff").select("user_id,role").eq("user_id",data.user.id).maybeSingle();
