@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#10243a">
-  <title>Makine Mühendisliği | Araç Randevu Talep Sistemi</title>
+  <title>Üçgen Mühendislik | Araç Randevu Talep Sistemi</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#" id="brandHome"><span class="brand-mark">MM</span><span id="brandName">Makine Mühendisliği</span></a>
+    <a class="brand" href="#" id="brandHome"><span class="brand-mark">ÜÇ</span><span id="brandName">Üçgen Mühendislik</span></a>
     <nav><button class="nav-link" data-page="home">Ana Sayfa</button><button class="nav-link" data-page="track">Başvuru Takibi</button><button class="nav-link" data-page="support">Destek</button></nav>
   </header>
 
@@ -20,7 +20,7 @@
         <div class="hero-copy">
           <span class="eyebrow">ARAÇ KABUL / RANDEVU TALEP SİSTEMİ</span>
           <h1>Aracınız için<br><em>randevu talebinizi</em><br>kolayca iletin.</h1>
-          <p>Bilgilerinizi ve gelebileceğiniz tarihleri gönderin. Başvurunuz incelendikten sonra uygun gün ve saat tarafınıza bildirilecektir.</p>
+          <p>Bilgilerinizi gönderin; dilerseniz gelebileceğiniz günleri de belirtin. Başvurunuz incelendikten sonra uygun gün ve saat tarafınıza bildirilecektir.</p>
           <button class="primary large" id="startRequest">Randevu Talebi Oluştur <span>→</span></button>
           <div class="hero-note"><span class="dot"></span> Talep göndermek kesin randevu oluşturmaz.</div>
         </div>
@@ -29,7 +29,7 @@
           <h3>Nasıl çalışır?</h3>
           <ol class="steps">
             <li><b>Bilgilerinizi girin</b><small>İletişim ve araç bilgilerinizi paylaşın.</small></li>
-            <li><b>Uygun olduğunuz günleri seçin</b><small>Bir veya birkaç tarih belirtin. Saat seçmenize gerek yok.</small></li>
+            <li><b>İsterseniz gün belirtin</b><small>Tarih seçmek zorunlu değildir. Saat seçmenize gerek yok.</small></li>
             <li><b>Başvurunuz incelensin</b><small>Takvim kontrol edilerek size dönüş yapılsın.</small></li>
           </ol>
           <div class="notice">Randevunuz yalnızca işletme tarafından onaylandığında kesinleşir.</div>
@@ -60,9 +60,9 @@
           <label class="upload">Araç etiketi fotoğrafı *<input type="file" name="vehicle_label" accept="image/jpeg,image/png,application/pdf" required><span class="file-name">Dosya seçmek için dokunun</span></label>
         </div>
         <hr><h3>Gelebileceğiniz tarihler</h3>
-        <p class="hint">Saat seçmenize gerek yok. Uygun olduğunuz en az bir, en fazla üç farklı gün belirtin.</p>
+        <p class="hint">Tarih belirtmek zorunlu değildir. İsterseniz en fazla üç farklı gün seçebilirsiniz.</p>
         <div id="dateFields" class="date-fields">
-          <label>Tercih edilen gün 1 *<input type="date" name="date1" required></label>
+          <label>Tercih edilen gün 1<input type="date" name="date1"></label>
           <label>Tercih edilen gün 2 <input type="date" name="date2"></label>
           <label>Tercih edilen gün 3 <input type="date" name="date3"></label>
         </div>
@@ -122,7 +122,8 @@
     </section>
   </main>
 
-  <footer><span id="footerName">Makine Mühendisliği</span><span>© <span id="year"></span> · Araç randevu talep sistemi</span><button class="footer-admin" id="openAdmin">Yönetici girişi</button></footer>
+  <a class="whatsapp-float" href="https://wa.me/905436059027" target="_blank" rel="noopener" aria-label="WhatsApp destek hattı" title="WhatsApp destek hattı"><span aria-hidden="true">☏</span><b>WhatsApp Destek</b></a>
+  <footer><span id="footerName">Üçgen Mühendislik</span><span>© <span id="year"></span> · Araç randevu talep sistemi</span><button class="footer-admin" id="openAdmin">Yönetici girişi</button></footer>
   <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
