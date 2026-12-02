@@ -11,3 +11,6 @@
 .danger-button{border:1px solid #e7bcbc;background:#fff7f7;color:#a12f2f;border-radius:9px;padding:11px 14px;font-size:12px;font-weight:800}
 .danger-button:hover{background:#fbeaea}
 @media(max-width:520px){.whatsapp-float{right:14px;bottom:14px;padding:12px 14px}.whatsapp-float b{font-size:12px}}
+
+/* Başvuru anahtarı ve cihazda saklanan başvurular */
+.token-value{font-size:16px!important;letter-spacing:1px;overflow-wrap:anywhere}.saved-application-label{display:block;margin-bottom:16px}.saved-application-label span{display:block;color:#435467;font-size:12px;font-weight:700;margin-bottom:6px}.saved-application-label select{margin-top:0}

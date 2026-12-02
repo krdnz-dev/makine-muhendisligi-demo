@@ -12,7 +12,20 @@
   function showPage(name){ pages.forEach(p=>$("#"+p+"Page").classList.toggle("active",p===name)); window.scrollTo({top:0,behavior:"smooth"}); }
   function msg(el,text,type=""){el.textContent=text;el.className="message "+type;}
   function ready(){ if(!window.supabase || !cfg.supabaseUrl || !cfg.supabaseAnonKey || cfg.supabaseUrl.includes("PROJE-ID")) {alert("Önce config.js dosyasına Supabase Project URL ve anon public key bilgilerini girin.");return false;} if(!sb) sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);return true; }
-  function randomToken(){const a=new Uint8Array(24);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,"0")).join("");}
+  // 128-bit rastgele anahtar: güvenliği korurken önceki 48 karakterlik anahtardan daha kısa.
+  function randomToken(){const a=new Uint8Array(16);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,"0")).join("");}
+  const SAVED_KEY="ucgen_saved_applications_v1";
+  function savedApplications(){try{return JSON.parse(localStorage.getItem(SAVED_KEY)||"[]");}catch{return [];}}
+  function saveApplication(item){try{const all=savedApplications().filter(x=>x.code!==item.code);all.unshift(item);localStorage.setItem(SAVED_KEY,JSON.stringify(all.slice(0,30)));populateSavedApplications();return true;}catch{return false;}}
+  function populateSavedApplications(){
+    const all=savedApplications();
+    ["#trackForm","#supportLookup"].forEach(sel=>{
+      const form=$(sel);if(!form)return;let pick=form.querySelector(".saved-application-select");
+      if(!pick){pick=document.createElement("label");pick.className="saved-application-label";pick.innerHTML='<span>Kayıtlı başvurularınız (bu cihazda)</span><select class="saved-application-select"><option value="">Başvuru seçin...</option></select>';form.insertBefore(pick,form.firstElementChild);pick=pick.querySelector("select");}
+      const selected=pick.value;pick.innerHTML='<option value="">Başvuru seçin...</option>'+all.map(x=>`<option value="${esc(x.code)}">${esc(x.code)} · ${esc(x.plate||"Başvuru")}</option>`).join("");pick.value=all.some(x=>x.code===selected)?selected:"";
+      pick.onchange=()=>{const item=all.find(x=>x.code===pick.value);if(item){form.elements.code.value=item.code;form.elements.token.value=item.token;}};
+    });
+  }
   function code(){return "MM-"+new Date().getFullYear()+"-"+crypto.randomUUID().slice(0,6).toUpperCase();}
   function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   function fmtDate(d){if(!d)return "-";return new Date(d+"T12:00:00").toLocaleDateString("tr-TR",{day:"2-digit",month:"long",year:"numeric"});}
@@ -22,6 +35,7 @@
   $("#startRequest").addEventListener("click",()=>{if(!ready())return;$("#requestForm").reset();$$('input[type=date]',$("#dateFields")).forEach(x=>x.min=minDate);$$(".file-name").forEach(x=>x.textContent="Dosya seçmek için dokunun");msg($("#requestMessage"),"");showPage("request")});
   $("#openAdmin").addEventListener("click",()=>{if(!ready())return;showPage("adminLogin")});
   $("#goTrack").addEventListener("click",()=>{if(lastCredentials){$("#trackForm").elements.code.value=lastCredentials.code;$("#trackForm").elements.token.value=lastCredentials.token;}showPage("track");if(lastCredentials)$("#trackForm").requestSubmit();});
+  populateSavedApplications();
   $$('input[type=file]').forEach(inp=>inp.addEventListener("change",()=>{const span=inp.parentElement.querySelector(".file-name");span.textContent=inp.files[0]?.name||"Dosya seçmek için dokunun"}));
   $$('input[type=date]').forEach(inp=>inp.min=minDate);
 
@@ -48,10 +62,12 @@
       const {error}=await sb.rpc("submit_vehicle_request",{p_request_id:requestId,p_request_code:requestCode,p_access_token:token,p_full_name:name,p_phone:phone,p_plate:plate,p_make:make,p_model:model,p_preferred_dates:dates,p_document_paths:paths});
       if(error)throw error;
       lastCredentials={code:requestCode,token};
+      saveApplication({code:requestCode,token,plate,createdAt:new Date().toISOString()});
       $("#successCode").textContent=requestCode;
-      $("#successPage .hint").textContent=`Başvuru numaranız: ${requestCode}. Özel erişim anahtarınız aşağıda gösterilmiştir. Bu anahtarı kaydedin; daha sonra tekrar görüntülenemez.`;
-      const key=document.createElement("div");key.className="code-box";key.innerHTML="<small>ÖZEL ERİŞİM ANAHTARINIZ (KAYDEDİN)</small><strong></strong>";key.querySelector("strong").textContent=token;
-      const old=$("#successPage .code-box + .hint");old.before(key);
+      $("#successToken").textContent=token;
+      $("#copyCredentials").onclick=async()=>{const text=`Başvuru numarası: ${requestCode}\nÖzel erişim anahtarı: ${token}`;try{await navigator.clipboard.writeText(text);msg($("#credentialMessage"),"Başvuru bilgileriniz kopyalandı.","ok");}catch{msg($("#credentialMessage"),"Otomatik kopyalama desteklenmiyor. Anahtarı basılı tutarak kopyalayabilirsiniz.","error");}};
+      msg($("#credentialMessage"),"Başvurunuz bu cihazda otomatik kaydedildi. Takip ve destek ekranında kayıtlı başvurularınızdan seçebilirsiniz.","ok");
+      populateSavedApplications();
       showPage("success");
     }catch(err){console.error(err);msg($("#requestMessage"),"Başvuru gönderilemedi: "+(err.message||"Bilinmeyen hata")+". Supabase kurulumunu ve SQL adımlarını kontrol edin.","error");}
     finally{button.disabled=false;button.innerHTML='Başvuruyu gönder <span>→</span>';}
@@ -74,8 +90,8 @@
   }
 
   $("#supportLookup").addEventListener("submit",async e=>{
-    e.preventDefault();if(!ready())return;msg($("#supportMessage"),"Görüşme açılıyor...");
-    try{const d=await lookup(e.currentTarget.elements.code.value,e.currentTarget.elements.token.value);currentChat={code:e.currentTarget.elements.code.value.trim(),token:e.currentTarget.elements.token.value.trim(),id:d.id};$("#chatTitle").textContent="Başvuru "+d.request_code;$("#chatBox").classList.remove("hidden");await refreshChat();showPage("support");}
+    e.preventDefault();if(!ready())return;const form=e.currentTarget;const codeValue=form.elements.code.value.trim(),tokenValue=form.elements.token.value.trim();msg($("#supportMessage"),"Görüşme açılıyor...");
+    try{const d=await lookup(codeValue,tokenValue);currentChat={code:codeValue,token:tokenValue,id:d.id};$("#chatTitle").textContent="Başvuru "+d.request_code;$("#chatBox").classList.remove("hidden");await refreshChat();showPage("support");}
     catch(err){msg($("#supportMessage"),err.message,"error");}
   });
   async function refreshChat(){
@@ -135,8 +151,13 @@
     $("#deleteRequestBtn").onclick=async()=>{
       const ok=confirm(`${r.request_code} numaralı başvuru, mesajları ve yüklenen belgeleri kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?`);
       if(!ok)return;
+      // Dosyaları doğrudan storage.objects tablosundan değil, Supabase Storage API ile sil.
+      if(r.document_paths?.length){
+        const {error:storageError}=await sb.storage.from("application-documents").remove(r.document_paths);
+        if(storageError){msg($("#decisionMessage"),"Belgeler silinemedi: "+storageError.message+". Storage silme iznini kontrol edin.","error");return;}
+      }
       const {error}=await sb.rpc("admin_delete_vehicle_request",{p_appointment_id:r.id});
-      if(error){msg($("#decisionMessage"),"Silme işlemi başarısız: "+error.message,"error");return;}
+      if(error){msg($("#decisionMessage"),"Belgeler silindi ancak başvuru kaydı silinemedi: "+error.message,"error");return;}
       selectedId=null;
       $("#requestDetail").innerHTML='<div class="empty-state">Başvuru ve ilişkili belgeler silindi.</div>';
       await loadAdmin();
