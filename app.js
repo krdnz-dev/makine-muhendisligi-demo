@@ -13,7 +13,7 @@
   function msg(el,text,type=""){el.textContent=text;el.className="message "+type;}
   function ready(){ if(!window.supabase || !cfg.supabaseUrl || !cfg.supabaseAnonKey || cfg.supabaseUrl.includes("PROJE-ID")) {alert("Önce config.js dosyasına Supabase Project URL ve anon public key bilgilerini girin.");return false;} if(!sb) sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);return true; }
   // 128-bit rastgele anahtar: güvenliği korurken önceki 48 karakterlik anahtardan daha kısa.
-  function randomToken(){const a=new Uint8Array(16);crypto.getRandomValues(a);let bin="";for(const b of a)bin+=String.fromCharCode(b);return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+  function randomToken(){const a=new Uint8Array(24);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,"0")).join("");}
   const SAVED_KEY="ucgen_saved_applications_v1";
   function savedApplications(){try{return JSON.parse(localStorage.getItem(SAVED_KEY)||"[]");}catch{return [];}}
   function saveApplication(item){try{const all=savedApplications().filter(x=>x.code!==item.code);all.unshift(item);localStorage.setItem(SAVED_KEY,JSON.stringify(all.slice(0,30)));populateSavedApplications();return true;}catch{return false;}}
