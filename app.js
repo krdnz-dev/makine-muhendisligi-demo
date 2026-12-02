@@ -51,6 +51,7 @@
     const allowed=["image/jpeg","image/png","application/pdf"];if(!allowed.includes(reg.type)||!allowed.includes(label.type)){msg($("#requestMessage"),"Yalnızca JPG, PNG veya PDF yükleyebilirsiniz.","error");return;}
     button.disabled=true;button.textContent="Başvurunuz gönderiliyor...";
     const requestId=crypto.randomUUID(), requestCode=code(), token=randomToken();
+    console.log("Erişim anahtarı uzunluğu:", token?.length);
     try{
       const paths=[];
       for(const [kind,file] of [["ruhsat",reg],["etiket",label]]){
